@@ -861,7 +861,7 @@ class MainActivity : Activity() {
                 if (music != null) R.drawable.ic_pause else R.drawable.ic_play,
                 if (music != null) s("music_stop") else s("music_play"), null
             ) { toggleMusicNow() }
-            act(R.drawable.ic_ff, s("music_next"), null) { music?.seekToNextMediaItem() }
+            act(R.drawable.ic_folder, s("music_next"), null) { music?.seekToNextMediaItem() }
             act(R.drawable.ic_volume, s("music_vol"), curLabel("mvol", 40, volValues, volLabels())) {
                 pick(s("music_vol"), volLabels(), volValues, "mvol", 40) {
                     music?.volume = prefs.getInt("mvol", 40) / 100f
