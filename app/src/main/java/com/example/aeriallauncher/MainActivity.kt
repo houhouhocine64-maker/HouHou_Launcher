@@ -189,7 +189,7 @@ class MainActivity : Activity() {
 
     // 1% من ارتفاع الشاشة بالبكسل: كل الأحجام والمسافات نسبية له
     private var u = 10f
-    private val iconPx get() = (u * 11f).toInt()
+    private val iconPx get() = (u * 11f * (prefs.getInt("icon_scale", 100) / 100f)).toInt()
     private val gapPx get() = (u * 2.2f).toInt()
     private val labelW get() = (iconPx * 1.35f).toInt()
 
@@ -200,11 +200,12 @@ class MainActivity : Activity() {
     private fun absPos(idx: Int): Int = if (loop) loopBase + idx else idx
 
     private fun glass(focused: Boolean) = GradientDrawable().apply {
-        shape = GradientDrawable.OVAL
-        setColor(if (focused) 0x4DFFFFFF else 0x26FFFFFF)
-        setStroke(maxOf(2, (u * 0.25f).toInt()), if (focused) 0xDDFFFFFF.toInt() else 0x55FFFFFF)
-    }
-
+    val a = ((prefs.getInt("glass_alpha", 25) / 100f) * 255).toInt().coerceIn(10, 220)
+    val c = if (focused) Color.argb(minOf(255, a + 45), 255, 255, 255) else Color.argb(a, 255, 255, 255)
+    shape = GradientDrawable.OVAL
+    setColor(c)
+    setStroke(maxOf(2, (u * 0.25f).toInt()), if (focused) 0xDDFFFFFF.toInt() else 0x55FFFFFF)
+    }  
     private val adapter = object : RecyclerView.Adapter<Holder>() {
         override fun getItemCount(): Int = if (loop) Int.MAX_VALUE else slotCount()
 
@@ -323,6 +324,8 @@ class MainActivity : Activity() {
         recycler.adapter = adapter
         applyClock()
         applyDim()
+       prefs.registerOnSharedPreferenceChangeListener { _, _ -> saveBackupSilent() }
+
     }
 
     private fun setupSizes() {
@@ -381,6 +384,9 @@ class MainActivity : Activity() {
         startPlayer()
         if (prefs.getInt("musicmode", 0) == 0) startMusic()   // تلقائي
         reloadApps()
+        val city = prefs.getString("city_name", "El Oued") ?: "El Oued"
+        WeatherAndPrayerManager.updateWeatherAndPrayers(this, city, findViewById(R.id.weatherText))
+        WatchNextManager.loadWatchNext(this, findViewById(R.id.watchNextList), prefs.getInt("watch_next", 1) == 1)
         scheduleHide()
         if (!hasFileAccess() && !prefs.getBoolean("permshown", false)) {
             prefs.edit().putBoolean("permshown", true).apply()
@@ -431,6 +437,14 @@ class MainActivity : Activity() {
             }
         }
         scheduleHide()
+       val wn = findViewById<RecyclerView>(R.id.watchNextList)
+       if (e.keyCode == KeyEvent.KEYCODE_DPAD_DOWN && recycler.hasFocus() && wn.visibility == View.VISIBLE) {
+    wn.getChildAt(0)?.requestFocus(); scheduleHide(); return true
+    }
+       if (e.keyCode == KeyEvent.KEYCODE_DPAD_UP && wn.hasFocus()) {
+    recycler.getChildAt(0)?.requestFocus(); scheduleHide(); return true
+    }
+
         return super.dispatchKeyEvent(e)
     }
 
@@ -885,6 +899,25 @@ class MainActivity : Activity() {
                 applyList()
             }
             act(R.drawable.ic_skip, s("skip_video"), null) { skipNow() }
+                       act(R.drawable.ic_wifi, if (langIdx() == 0) "المدينة" else if (langIdx() == 1) "Ville" else "City", prefs.getString("city_name", "El Oued")) {
+                editCityDialog()
+            }
+            act(R.drawable.ic_volume, if (langIdx() == 0) "تنبيه الأذان" else if (langIdx() == 1) "Alerte Prière" else "Prayer Alert", adhanLabel(prefs.getString("adhan_mode", "takbir") ?: "takbir"), false) { rv ->
+                cycleAdhanMode(rv)
+            }
+            act(R.drawable.ic_apps, if (langIdx() == 0) "حجم الأيقونات" else if (langIdx() == 1) "Taille icônes" else "Icon size", "${prefs.getInt("icon_scale", 100)}%", false) { rv ->
+                cycleIconSize(rv)
+            }
+            act(R.drawable.ic_bright, if (langIdx() == 0) "شفافية الأيقونات" else if (langIdx() == 1) "Transparence" else "Glass opacity", "${prefs.getInt("glass_alpha", 25)}%", false) { rv ->
+                cycleIconAlpha(rv)
+            }
+            act(R.drawable.ic_video, if (langIdx() == 0) "مواصلة المشاهدة" else if (langIdx() == 1) "Continuer à regarder" else "Watch Next", onOff(prefs.getInt("watch_next", 1)), false) { rv ->
+                val nv = if (prefs.getInt("watch_next", 1) == 1) 0 else 1
+                prefs.edit().putInt("watch_next", nv).apply()
+                rv.value.text = onOff(nv)
+                WatchNextManager.loadWatchNext(this, findViewById(R.id.watchNextList), nv == 1)
+            }
+
             act(R.drawable.ic_save, s("export"), null) { exportSettings() }
             act(R.drawable.ic_load, s("import"), null) { importSettings() }
         }
@@ -1046,4 +1079,79 @@ class MainActivity : Activity() {
         recycler.animate().alpha(1f).setDuration(200).start()
         recycler.post { recycler.getChildAt(0)?.requestFocus() }
     }
+        // ---------------- الدوال المساعدة للإضافات الجديدة ----------------
+
+    private fun saveBackupSilent() {
+        try {
+            val o = JSONObject()
+            for ((k, v) in prefs.all) {
+                when (v) {
+                    is Int -> o.put(k, v)
+                    is Boolean -> o.put(k, v)
+                    is String -> o.put(k, v)
+                    is Set<*> -> o.put(k, JSONArray(v.toList()))
+                }
+            }
+            settingsFile().apply {
+                parentFile?.mkdirs()
+                writeText(o.toString(2))
+            }
+        } catch (_: Exception) { }
+    }
+
+    private fun editCityDialog() {
+        val curCity = prefs.getString("city_name", "El Oued") ?: "El Oued"
+        val input = android.widget.EditText(this).apply {
+            setText(curCity)
+            setTextColor(Color.WHITE)
+            setHintTextColor(0x88FFFFFF.toInt())
+            hint = "El Oued, Algiers, Paris..."
+            setSingleLine(true)
+        }
+        glassDialog(if (langIdx() == 0) "اسم المدينة" else if (langIdx() == 1) "Ville" else "City") { list, dlg ->
+            list.addView(input)
+            addRow(list, R.drawable.ic_save, null, s("save"), null) {
+                val newCity = input.text.toString().trim()
+                prefs.edit().putString("city_name", newCity).apply()
+                dlg.dismiss()
+                WeatherAndPrayerManager.updateWeatherAndPrayers(this, newCity, findViewById(R.id.weatherText))
+            }
+            addRow(list, R.drawable.ic_close, null, s("cancel"), null) { dlg.dismiss() }
+        }
+    }
+
+    private fun cycleAdhanMode(rv: RowViews) {
+        val modes = listOf("takbir", "adhan", "off")
+        val cur = prefs.getString("adhan_mode", "takbir") ?: "takbir"
+        val next = modes[(modes.indexOf(cur) + 1) % modes.size]
+        prefs.edit().putString("adhan_mode", next).apply()
+        rv.value.text = adhanLabel(next)
+        val city = prefs.getString("city_name", "El Oued") ?: "El Oued"
+        WeatherAndPrayerManager.updateWeatherAndPrayers(this, city, findViewById(R.id.weatherText))
+    }
+
+    private fun adhanLabel(mode: String): String = when (mode) {
+        "takbir" -> if (langIdx() == 0) "تكبير (15 ثا)" else if (langIdx() == 1) "Takbir (15s)" else "Takbir (15s)"
+        "adhan" -> if (langIdx() == 0) "أذان كامل" else if (langIdx() == 1) "Adhan complet" else "Full Adhan"
+        else -> s("off")
+    }
+
+    private fun cycleIconSize(rv: RowViews) {
+        val sizes = listOf(85, 100, 120)
+        val cur = prefs.getInt("icon_scale", 100)
+        val next = sizes[(sizes.indexOf(cur) + 1) % sizes.size]
+        prefs.edit().putInt("icon_scale", next).apply()
+        rv.value.text = "$next%"
+        applyList()
+    }
+
+    private fun cycleIconAlpha(rv: RowViews) {
+        val alphas = listOf(10, 25, 50)
+        val cur = prefs.getInt("glass_alpha", 25)
+        val next = alphas[(alphas.indexOf(cur) + 1) % alphas.size]
+        prefs.edit().putInt("glass_alpha", next).apply()
+        rv.value.text = "$next%"
+        applyList()
+    }
+
 }

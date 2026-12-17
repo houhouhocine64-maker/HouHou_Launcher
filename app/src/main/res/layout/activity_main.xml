@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://android.com"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#000000">
@@ -10,7 +10,6 @@
         android:layout_height="match_parent"
         android:focusable="false" />
 
-    <!-- تعتيم للتحكم في سطوع الخلفية -->
     <View
         android:id="@+id/dim"
         android:layout_width="match_parent"
@@ -18,7 +17,6 @@
         android:alpha="0"
         android:background="#000000" />
 
-    <!-- تلاشي ناعم بين الفيديوهات -->
     <View
         android:id="@+id/fade"
         android:layout_width="match_parent"
@@ -26,14 +24,15 @@
         android:alpha="0"
         android:background="#000000" />
 
-    <!-- الأيقونات العلوية: بدون خلفية -->
+    <!-- الأيقونات العلوية + الطقس + الساعة -->
     <LinearLayout
         android:id="@+id/topbar"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="top|right"
         android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:orientation="horizontal"
+        android:padding="24dp">
 
         <ImageView
             android:id="@+id/wifi"
@@ -59,6 +58,21 @@
             android:clickable="true"
             android:focusable="true"
             android:scaleType="fitCenter" />
+
+        <!-- عنصر الطقس البسيط بجانب الساعة -->
+        <TextView
+            android:id="@+id/weatherText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="16dp"
+            android:layout_marginEnd="16dp"
+            android:shadowColor="#AA000000"
+            android:shadowDx="0"
+            android:shadowDy="2"
+            android:shadowRadius="8"
+            android:textColor="#FFFFFF"
+            android:textSize="22sp"
+            android:visibility="gone" />
 
         <LinearLayout
             android:id="@+id/clockBox"
@@ -89,10 +103,29 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- شريط التطبيقات: شفاف بدون خلفية -->
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/apps"
+    <!-- الحاوية السفلية: شريط التطبيقات ثم شريط مواصلة المشاهدة أسفله -->
+    <LinearLayout
+        android:id="@+id/bottomContainer"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_gravity="bottom" />
+        android:layout_gravity="bottom"
+        android:orientation="vertical">
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/apps"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <!-- شريط مواصلة المشاهدة ببوسترات عريضة أسفل التطبيقات -->
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/watchNextList"
+            android:layout_width="match_parent"
+            android:layout_height="150dp"
+            android:layout_marginTop="8dp"
+            android:clipToPadding="false"
+            android:paddingStart="32dp"
+            android:paddingEnd="32dp"
+            android:visibility="gone" />
+    </LinearLayout>
 </FrameLayout>
+
