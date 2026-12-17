@@ -50,7 +50,6 @@
             </intent-filter>
         </activity>
 
-        <!-- 1. خدمة حافظ الشاشة (Screensaver) -->
         <service
             android:name=".AerialDreamService"
             android:exported="true"
@@ -62,7 +61,6 @@
             </intent-filter>
         </service>
 
-        <!-- 2. مستقبل منبه الأذان والتكبير -->
         <receiver
             android:name=".AdhanReceiver"
             android:exported="false" />
