@@ -37,7 +37,7 @@ object WatchNext {
         return out
             .distinctBy { (it.pkg ?: "") + "|" + it.title }
             .sortedByDescending { it.time }
-            .take(12)
+            .take(300)
     }
 
     // [partialOnly] للبرامج المنشورة في القنوات: نأخذ فقط ما بدأت مشاهدته ولم يكتمل
@@ -54,12 +54,12 @@ object WatchNext {
                 val iE = col("last_engagement_time_utc_millis")
                 while (it.moveToNext()) {
                     val pkg = if (iPk >= 0) it.getString(iPk) else null
-                    if (!allowed(pkg)) continue
+                    if (pkg == null) continue
                     val dur = if (iD >= 0) it.getLong(iD) else 0L
                     val pos = if (iPos >= 0) it.getLong(iPos) else 0L
                     val prog = if (dur > 0) (pos * 100 / dur).toInt().coerceIn(0, 100) else 0
                     if (prog >= 97) continue                    // مكتمل: لا يظهر
-                    if (partialOnly && pos <= 0L) continue
+                    
                     val title = if (iT >= 0) it.getString(iT) ?: "" else ""
                     if (title.isEmpty()) continue
                     val poster = (if (iP >= 0) it.getString(iP) else null)

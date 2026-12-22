@@ -142,7 +142,7 @@ class MainActivity : Activity() {
         "full_audio" to arrayOf("الملف كاملاً", "Fichier complet", "Whole file"),
         "adhan_test" to arrayOf("تجربة الصوت الآن", "Tester le son", "Test the sound"),
         "next_prayer" to arrayOf("الصلاة القادمة:", "Prochaine prière :", "Next prayer:"),
-        "cw" to arrayOf("متابعة المشاهدة", "Reprendre la lecture", "Continue watching"),
+        "cw" to arrayOf("محتوى التطبيقات", "Contenu des applis", "App content"),
         "cw_title" to arrayOf("تابع المشاهدة", "Reprendre la lecture", "Continue watching"),
         "adhan_nofile" to arrayOf("لا يوجد ملف صوت — ضع adhan.mp3 / takbeer.mp3 في Aerial/Adhan (يُستخدم صوت النظام مؤقتاً)", "Aucun fichier — placez adhan.mp3 / takbeer.mp3 dans Aerial/Adhan (son système en attendant)", "No sound file — put adhan.mp3 / takbeer.mp3 in Aerial/Adhan (system sound for now)"),
         "cw_empty" to arrayOf("لا يوجد ما تتابعه الآن في يوتيوب أو سمارت تيوب أو كلود ستريم أو ستريميو (تظهر هنا البرامج غير المكتملة التي تنشرها هذه التطبيقات).", "Rien à reprendre pour le moment dans YouTube, SmartTube, CloudStream ou Stremio.", "Nothing to continue right now in YouTube, SmartTube, CloudStream or Stremio."),
@@ -374,6 +374,16 @@ class MainActivity : Activity() {
         recycler.adapter = adapter
         applyClock()
         applyDim()
+        recycler.viewTreeObserver.addOnGlobalFocusChangeListener { _, v ->
+            if (v != null && v.parent === recycler) {
+                lastPos = recycler.getChildAdapterPosition(v)
+                val app = shown.getOrNull(lastPos % slotCount())
+                focusedPkg = app?.pkg
+                showPreview()
+            } else if (v === gear || v === sysGear) { focusedPkg = null; showPreview() }
+        }
+        if (checkSelfPermission(TV_PERM) != PackageManager.PERMISSION_GRANTED && Build.VERSION.SDK_INT >= 26)
+            requestPermissions(arrayOf(TV_PERM), 7)
     }
 
     private fun setupSizes() {
@@ -430,7 +440,6 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         rowHidden = false
-        cwOpen = false
         bottomArea.visibility = View.VISIBLE
         bottomArea.alpha = 1f
         applyClock()
@@ -477,20 +486,19 @@ class MainActivity : Activity() {
     }
 
     @Suppress("OVERRIDE_DEPRECATION")
-    override fun onBackPressed() { if (cwOpen) closeCw() /* الشاشة الرئيسية: تجاهل زر الرجوع */ }
+    override fun onBackPressed() { /* الشاشة الرئيسية: تجاهل زر الرجوع */ }
 
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
         if (e.action == KeyEvent.ACTION_DOWN) {
             if (e.keyCode == KeyEvent.KEYCODE_MENU) { settingsMenu(); return true }
             if (rowHidden) { showRow(); scheduleHide(); return true }
-            // زر "تحت" من شريط التطبيقات يفتح صفحة متابعة المشاهدة، و"فوق" يغلقها
-            if (e.keyCode == KeyEvent.KEYCODE_DPAD_DOWN && recycler.hasFocus() && cwEnabled() && !cwOpen) {
-                openCw(); scheduleHide(); return true
+            if (cwRow.hasFocus() && e.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                recycler.findViewHolderForAdapterPosition(lastPos)?.itemView?.requestFocus(); scheduleHide(); return true
             }
-            if (cwOpen && e.keyCode == KeyEvent.KEYCODE_DPAD_UP && (cwRow.hasFocus() || cwItems.isEmpty())) {
-                closeCw(); scheduleHide(); return true
+            if (cwRow.hasFocus() && e.keyCode == KeyEvent.KEYCODE_DPAD_UP) { gear.requestFocus(); scheduleHide(); return true }
+            if (e.keyCode == KeyEvent.KEYCODE_DPAD_UP && recycler.hasFocus() && cwRow.visibility == View.VISIBLE) {
+                cwRow.getChildAt(0)?.requestFocus(); scheduleHide(); return true
             }
-            if (cwOpen && e.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) { return true }
             // التنقل بين الشريط (أسفل) والترسين (أعلى)
             if (e.keyCode == KeyEvent.KEYCODE_DPAD_UP && recycler.hasFocus()) {
                 gear.requestFocus(); scheduleHide(); return true
@@ -909,6 +917,9 @@ class MainActivity : Activity() {
             fun act(icon: Int, text: String, value: String?, close: Boolean = true, f: (RowViews) -> Unit) =
                 addRow(list, icon, null, text, value) { rv -> if (close) dlg.dismiss(); f(rv) }
 
+            act(R.drawable.ic_play, listOf("القنوات المباشرة", "Chaînes en direct", "Live TV")[langIdx()], null) {
+                startActivity(Intent(this, LiveActivity::class.java))
+            }
             act(R.drawable.ic_timer, s("interval"), curLabel("interval", 0, intervalValues, intervalLabels())) {
                 pick(s("interval"), intervalLabels(), intervalValues, "interval", 0) { scheduleSkip() }
             }
@@ -1129,8 +1140,8 @@ class MainActivity : Activity() {
     private fun hideRow() {
         if (rowHidden) return
         rowHidden = true
-        cwOpen = false
-        applyCw()
+        focusedPkg = null
+        showPreview()
         bottomArea.animate().alpha(0f).setDuration(300).withEndAction {
             if (rowHidden) bottomArea.visibility = View.INVISIBLE
         }.start()
@@ -1425,66 +1436,37 @@ class MainActivity : Activity() {
         }
     }
 
-    private var cwOpen = false
 
     private fun cwEnabled() = prefs.getInt("cw", 1) == 1
 
     // محتوى التطبيقات الأربعة فقط (يوتيوب، سمارت تيوب، كلود ستريم، ستريميو) من Watch Next الرسمي
     private fun refreshCw() {
-        if (!cwEnabled()) { cwItems = emptyList(); cwOpen = false; applyCw(); return }
+        if (!cwEnabled()) { allItems = emptyList(); showPreview(); return }
         val pm = packageManager
         io.execute {
             val out = ArrayList<CwItem>()
             for (w in WatchNext.load(this)) {
                 out.add(CwItem(w.title, w.poster, w.intent, w.pkg, w.progress, null, true))
             }
-            runOnUiThread { cwItems = out.take(12); applyCw() }
+            runOnUiThread { allItems = out; showPreview() }
         }
     }
 
-    private fun openCw() {
-        if (cwOpen || !cwEnabled()) return
-        cwOpen = true
-        android.transition.TransitionManager.beginDelayedTransition(bottomArea)
-        applyCw()
-        refreshCw()
-        cwRow.post { if (cwItems.isNotEmpty()) cwRow.getChildAt(0)?.requestFocus() }
-    }
+    private val TV_PERM = "android.permission.READ_TV_LISTINGS"
+    private var focusedPkg: String? = null
+    private var lastPos = 0
+    private var allItems: List<CwItem> = emptyList()
 
-    private fun closeCw() {
-        if (!cwOpen) return
-        cwOpen = false
-        android.transition.TransitionManager.beginDelayedTransition(bottomArea)
-        applyCw()
-        recycler.post { recycler.getChildAt(0)?.requestFocus() }
-    }
-
-    private fun hasEpgPermission(): Boolean =
-        checkSelfPermission("com.android.providers.tv.permission.READ_EPG_DATA") == PackageManager.PERMISSION_GRANTED
-
-    // الصفحة الثانية: البوسترات تملأ عرض الشاشة أسفل شريط التطبيقات ولا تظهر إلا بزر "تحت"
-    private fun applyCw() {
-        if (!cwOpen) {
-            cwTitle.visibility = View.GONE
-            cwRow.visibility = View.GONE
-            cwEmpty.visibility = View.GONE
-            return
-        }
-        cwTitle.visibility = View.VISIBLE
-        if (cwItems.isEmpty()) {
-            cwRow.visibility = View.GONE
-            cwEmpty.text = if (hasEpgPermission()) s("cw_empty") else s("cw_noperm")
-            cwEmpty.visibility = View.VISIBLE
-            return
-        }
+    private fun showPreview() {
+        cwItems = if (cwEnabled()) allItems.filter { it.pkg == focusedPkg }.take(12) else emptyList()
+        cwTitle.visibility = View.GONE
         cwEmpty.visibility = View.GONE
-        val sw = resources.displayMetrics.widthPixels
+        if (cwItems.isEmpty()) { cwRow.visibility = View.GONE; return }
         val pad = (u * 4f).toInt() - cwGap / 2
-        val cols = cwItems.size.coerceIn(3, 5)
-        cwW = (sw - 2 * pad) / cols - cwGap
+        cwW = (resources.displayMetrics.widthPixels - 2 * pad) / 5 - cwGap
         cwH = cwW * 9 / 16
-        cwRow.setPadding(pad, 0, pad, (u * 3f).toInt())
+        cwRow.setPadding(pad, 0, pad, (u * 2f).toInt())
+        cwRow.adapter = cwAdapter
         cwRow.visibility = View.VISIBLE
-        cwAdapter.notifyDataSetChanged()
     }
 }
